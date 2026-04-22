@@ -1,0 +1,6 @@
+out_*/
+62/
+*.img
+**/bin/
+**/obj/
+third_party/

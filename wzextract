@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_PATH="$ROOT_DIR/WzExtract.Cli/WzExtract.Cli.csproj"
+
+if ! command -v dotnet >/dev/null 2>&1; then
+  echo "error: dotnet is not installed or not on PATH." >&2
+  echo "Install .NET 8 SDK (macOS/Homebrew): brew install --cask dotnet-sdk@8" >&2
+  exit 127
+fi
+
+# Ensure libgdiplus is discoverable for System.Drawing on macOS/Homebrew.
+if [ -f "/opt/homebrew/lib/libgdiplus.dylib" ]; then
+  PROBE_DIR="$ROOT_DIR/WzExtract.Cli/bin/Debug/net8.0/runtimes/unix/lib/netcoreapp3.0"
+  mkdir -p "$PROBE_DIR"
+  ln -sf "/opt/homebrew/lib/libgdiplus.dylib" "$PROBE_DIR/libgdiplus.dylib"
+fi
+
+all_assets=false
+input_path=""
+output_path=""
+version="GMS"
+forward_args=()
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --all-assets)
+      all_assets=true
+      shift
+      ;;
+    --input)
+      input_path="${2:-}"
+      forward_args+=("$1" "$input_path")
+      shift 2
+      ;;
+    --out)
+      output_path="${2:-}"
+      forward_args+=("$1" "$output_path")
+      shift 2
+      ;;
+    --version)
+      version="${2:-GMS}"
+      forward_args+=("$1" "$version")
+      shift 2
+      ;;
+    *)
+      forward_args+=("$1")
+      shift
+      ;;
+  esac
+done
+
+if [[ "$all_assets" == "true" ]]; then
+  if [[ -z "$input_path" || -z "$output_path" ]]; then
+    echo "error: --all-assets requires --input <wz-folder> and --out <output-folder>" >&2
+    exit 2
+  fi
+  if [[ ! -d "$input_path" ]]; then
+    echo "error: --all-assets expects a directory for --input: $input_path" >&2
+    exit 2
+  fi
+
+  declare -a passthrough_flags=()
+  for arg in "${forward_args[@]}"; do
+    case "$arg" in
+      --no-xml|--no-images|--map-assets)
+        passthrough_flags+=("$arg")
+        ;;
+    esac
+  done
+
+  targets=("Map.wz" "Npc.wz" "Mob.wz" "Reactor.wz")
+  for file in "${targets[@]}"; do
+    if [[ -f "$input_path/$file" ]]; then
+      echo "[all-assets] extracting $file"
+      if [[ ${#passthrough_flags[@]} -gt 0 ]]; then
+        dotnet run --project "$PROJECT_PATH" -- \
+          --input "$input_path/$file" \
+          --out "$output_path" \
+          --version "$version" \
+          "${passthrough_flags[@]}"
+      else
+        dotnet run --project "$PROJECT_PATH" -- \
+          --input "$input_path/$file" \
+          --out "$output_path" \
+          --version "$version"
+      fi
+    fi
+  done
+  exit 0
+fi
+
+exec dotnet run --project "$PROJECT_PATH" -- "${forward_args[@]}"
